@@ -48,6 +48,14 @@ Expand `Colors` or `ControlBorders` to change individual settings. With `metadar
 
 If you create the component in code, set its properties and call `Apply` before creating any forms.
 
+### Native Windows dialogs
+
+With the Win32 widgetset, dark mode also styles Windows message boxes and task dialogs on the thread that applied MetaDarkStyle. Keep using the normal Windows or LCL dialog APIs. Task dialogs require a common controls v6 manifest.
+
+Windows still handles the layout, icons, callbacks and return values. If the dark task dialog theme is unavailable, simple LCL prompts keep using the existing question dialog. Unsupported native layouts retain Windows drawing.
+
+Open [the native dialog example](examples/nativedialogs/dialogdemo.lpi) in Lazarus to try the expandable details, radio buttons and verification checkbox. The message box shows the returned choices.
+
 ## License
 
 GNU Lesser General Public License as published by the Free Software Foundation either version 2.1

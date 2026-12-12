@@ -58,7 +58,7 @@ uses
   UxTheme, Win32Themes, ExtCtrls, WSMenus, JwaWinGDI, FPImage, Math, uDarkStyle,
   WSComCtrls, CommCtrl, uImport, WSForms, Win32WSButtons, Buttons, Win32Extra,
   Win32WSForms, Win32WSSpin, WSSpin, Spin, Win32WSMenus, Dialogs, GraphUtil,
-  gmap, gutil, TmSchema, InterfaceBase, Grids;
+  gmap, gutil, TmSchema, InterfaceBase, Grids, Variants;
 
 type
   TCustomGroupBoxDark = class(TCustomGroupBox);
@@ -177,6 +177,7 @@ const
   ID_SUB_COMBOLISTBORDER = 9;
   ID_SUB_LIGHTDESIGNER = 10;
   ID_SUB_TABCONTROL = 11;
+  ID_SUB_DIALOG = 12;
 
 const
   themelib = 'uxtheme.dll';
@@ -908,7 +909,7 @@ const
   DWMWA_COLOR_DEFAULT = COLORREF($FFFFFFFF);
 
 var
-  PopupMenuHook: HHOOK;
+  PopupHook: HHOOK;
 
 function PaintPopupMenuBorder(Window: HWND; DC: HDC; DrawBorder: Boolean): Boolean;
 var
@@ -969,22 +970,25 @@ begin
   Result:= DefSubclassProc(Window, Msg, wParam, lParam);
 end;
 
-function WatchPopupMenus(Code: Integer; wParam: Windows.WPARAM;
+{$I win32nativedialogs.inc}
+
+function WatchPopups(Code: Integer; wParam: Windows.WPARAM;
   lParam: Windows.LPARAM): LRESULT; stdcall;
 var
   Msg: PCWPSTRUCT;
-  ClassName: array[0..31] of WideChar;
+  Showing: Boolean;
   Style: TPopupMenuBorderStyle;
   Color: COLORREF;
 begin
   if (Code = HC_ACTION) and IsDarkModeEnabled and not PaintingLightDesigner then
   begin
     Msg:= PCWPSTRUCT(lParam);
-    if ((Msg^.message = WM_CREATE) or
-        ((Msg^.message = WM_WINDOWPOSCHANGING) and
-         (PWindowPos(Msg^.lParam)^.flags and SWP_SHOWWINDOW <> 0))) and
-       (GetClassNameW(Msg^.hwnd, @ClassName[0], Length(ClassName)) <> 0) and
-       (lstrcmpW(@ClassName[0], '#32768') = 0) then
+    Showing:= (Msg^.message = WM_WINDOWPOSCHANGING) and (Msg^.lParam <> 0) and
+      (PWindowPos(Msg^.lParam)^.flags and SWP_SHOWWINDOW <> 0);
+    if Showing and (GetClassLongW(Msg^.hwnd, GCW_ATOM) = 32770) then
+      StyleNativeDialog(Msg^.hwnd)
+    else if not UseNativeDrawing and (Showing or (Msg^.message = WM_CREATE)) and
+            (GetClassLongW(Msg^.hwnd, GCW_ATOM) = 32768) then
     begin
       Style:= DrawControl.PopupMenuBorderStyle;
       if Style = pmbsNative then
@@ -2471,8 +2475,8 @@ begin
   WSMenus.RegisterMenu;
   WSMenus.RegisterPopupMenu;
   RegisterWSComponent(TPopupMenu, TWin32WSPopupMenuDark);
-  if (PopupMenuHook = 0) and not UseNativeDrawing then
-    PopupMenuHook:= SetWindowsHookEx(WH_CALLWNDPROC, @WatchPopupMenus, 0, GetCurrentThreadId);
+  if PopupHook = 0 then
+    PopupHook:= SetWindowsHookEx(WH_CALLWNDPROC, @WatchPopups, 0, GetCurrentThreadId);
 
   WSForms.RegisterScrollBox;
   RegisterWSComponent(TScrollBox, TWin32WSScrollBoxDark);
@@ -2488,7 +2492,10 @@ begin
 
   DefaultWindowInfo.DefWndProc:= @WindowProc;
 
-  TaskDialogIndirect:= @TaskDialogIndirectDark;
+  // Keep the LCL's native entry point when Windows can supply dark task panels.
+  // Older systems still use the owner-aware question dialog for simple prompts.
+  if (PopupHook = 0) or not HasDarkTaskTheme then
+    TaskDialogIndirect:= @TaskDialogIndirectDark;
 
   Win32Theme:= TWin32ThemeServices(ThemeServices);
 end;
@@ -3857,8 +3864,8 @@ finalization
     if Assigned(Application) then Application.RemoveAsyncCalls(LightDesigner);
     FreeAndNil(LightDesigner);
   end;
-  if PopupMenuHook <> 0 then
-    UnhookWindowsHookEx(PopupMenuHook);
+  if PopupHook <> 0 then
+    UnhookWindowsHookEx(PopupHook);
   if Assigned(ThemeClass) then
     FreeAndNil(ThemeClass);
 end.
